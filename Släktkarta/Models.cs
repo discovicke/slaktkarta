@@ -8,6 +8,7 @@ public sealed class Person
     public string Famc { get; set; } = ""; // familj som barn
     public List<string> Fams { get; } = new();
     public List<Event> Events { get; } = new();
+    public List<string> Notes { get; } = new(); // NOTE/CONT-råtext (bl.a. Riksarkivets volymreferenser)
     public int Ahnentafel { get; set; } // 0 = ej blodsband med proband
 }
 

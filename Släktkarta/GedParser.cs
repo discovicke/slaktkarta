@@ -16,6 +16,14 @@ public static class GedParser
         string? curEvent = null;
         string curDate = "";
         string curPlac = "";
+        List<string>? curNote = null; // pågående NOTE (inkl. CONT-rader)
+
+        void FlushNote()
+        {
+            if (curPerson != null && curNote != null)
+                curPerson.Notes.Add(string.Join("\n", curNote));
+            curNote = null;
+        }
 
         void FlushEvent()
         {
@@ -43,6 +51,7 @@ public static class GedParser
             if (level == '0')
             {
                 FlushEvent();
+                FlushNote();
                 var m = ZeroRegex.Match(line);
                 var tag = m.Groups["tag"].Value;
                 var id = m.Groups["id"].Value;
@@ -96,6 +105,10 @@ public static class GedParser
                             break;
                         default:
                             FlushEvent();
+                            if (tag == "NOTE")
+                                curNote = new List<string> { value };
+                            else
+                                FlushNote();
                             break;
                     }
                 }
@@ -111,14 +124,22 @@ public static class GedParser
                 continue;
             }
 
-            if (level == '2' && curPerson != null && curEvent != null)
+            if (level == '2' && curPerson != null)
             {
                 var rest = line[2..];
-                if (rest.StartsWith("DATE ")) curDate = rest["DATE ".Length..].Trim();
-                else if (rest.StartsWith("PLAC")) curPlac = rest.Length > 4 ? rest[4..].Trim() : "";
+                if (rest.StartsWith("CONT") && curNote != null)
+                {
+                    curNote.Add(rest.Length > 4 ? rest[4..].Trim() : "");
+                }
+                else if (curEvent != null)
+                {
+                    if (rest.StartsWith("DATE ")) curDate = rest["DATE ".Length..].Trim();
+                    else if (rest.StartsWith("PLAC")) curPlac = rest.Length > 4 ? rest[4..].Trim() : "";
+                }
             }
         }
         FlushEvent();
+        FlushNote();
         return data;
     }
 }

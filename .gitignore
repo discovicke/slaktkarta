@@ -14,3 +14,6 @@ riderModule.iml
 *.zip
 *.cache.json
 geocode-cache.json
+# Hemligheter committas aldrig
+.env
+web/config.local.js
