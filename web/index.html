@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Släktkarta – prototyp</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; }
+  #map { height: 85vh; }
+  #panel { padding: 8px 12px; }
+  #panel label { margin-right: 12px; white-space: nowrap; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <strong>Släktkarta (prototyp)</strong>
+  <span id="filters"></span>
+  <span id="count" style="margin-left:12px;color:#555"></span>
+</div>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const COLORS = {
+  proband:   '#000000',
+  foraldrar: '#666666',
+  farfar:    '#1f77b4',
+  farmor:    '#ff7f0e',
+  morfar:    '#2ca02c',
+  mormor:    '#d62728',
+  ovrigt:    '#9467bd'
+};
+const LABELS = {
+  proband: 'Proband', foraldrar: 'Föräldrar', farfar: 'Farfars gren',
+  farmor: 'Farmors gren', morfar: 'Morfars gren', mormor: 'Mormors gren', ovrigt: 'Övrigt/ingifte'
+};
+
+const map = L.map('map').setView([62.5, 15], 5);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18, attribution: '&copy; OpenStreetMap'
+}).addTo(map);
+// Lantmäteriet Topowebb som bakgrund (kräver API-nyckel från Geotorget):
+// L.tileLayer('https://api.lantmateriet.se/open/topowebb-ccby/v1/wmts/token/DIN-NYCKEL/?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=topowebb&STYLE=default&TILEMATRIXSET=3857&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/png', { maxZoom: 18, attribution: '&copy; Lantmäteriet' }).addTo(map);
+
+const active = new Set(Object.keys(COLORS));
+const layerGroup = L.layerGroup().addTo(map);
+let allFeatures = [];
+
+function dot(color) {
+  return L.divIcon({
+    className: '', iconSize: [14, 14],
+    html: `<div style="width:12px;height:12px;border-radius:50%;background:${color};border:2px solid white;box-shadow:0 0 2px #333"></div>`
+  });
+}
+
+function render() {
+  layerGroup.clearLayers();
+  let shown = 0, total = 0;
+  for (const f of allFeatures) {
+    const p = f.properties;
+    if (p.lat == null || p.lon == null) continue;
+    total++;
+    if (!active.has(p.gren)) continue;
+    shown++;
+    L.marker([p.lat, p.lon], { icon: dot(COLORS[p.gren] || '#999') })
+      .bindPopup(`<strong>${p.person}</strong><br>${p.typ} ${p.datum || ''}<br>${p.plats_raw}<br><em>${LABELS[p.gren] || p.gren}</em>`)
+      .addTo(layerGroup);
+  }
+  document.getElementById('count').textContent =
+    `${shown} av ${total} granskade pins visas (resten saknar koordinat ännu).`;
+}
+
+const fbox = document.getElementById('filters');
+for (const [key, label] of Object.entries(LABELS)) {
+  const lab = document.createElement('label');
+  const cb = document.createElement('input');
+  cb.type = 'checkbox'; cb.checked = true;
+  cb.onchange = () => { cb.checked ? active.add(key) : active.delete(key); render(); };
+  lab.append(cb, ` `, Object.assign(document.createElement('span'), { className: 'dot', style: `background:${COLORS[key]}` }), label);
+  fbox.append(lab);
+}
+
+fetch('../data/events.geojson')
+  .then(r => { if (!r.ok) throw new Error('hittar inte ../data/events.geojson – kör först: dotnet run --project Släktkarta'); return r.json(); })
+  .then(gj => { allFeatures = gj.features; render(); })
+  .catch(e => { document.getElementById('count').textContent = e.message; });
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+bin/
+obj/
+/packages/
+riderModule.iml
+/_ReSharper.Caches/
+
+# Släktkarta prototyp-output (genereras lokalt)
+/data/
+!/docs/
+# Stora Lantmäteriet-filer ska aldrig committas
+*.gpkg
+*.gml
+*.gdb
+*.zip
+*.cache.json
+geocode-cache.json
