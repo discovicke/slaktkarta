@@ -11,6 +11,7 @@ public static class Program
 
     public static async Task<int> Main(string[] args)
     {
+        StacClient.LoadDotEnv(); // lokal .env (git-ignorerad) som fallback, miljön vinner
         // dotnet run --project Släktkarta -- [--out data] [--proband @I1@]
         //   [--arkivlista] [--hamta-bilder [--limit N] [--bredd 1200]]
         string? ged = null;
@@ -20,6 +21,8 @@ public static class Program
         string? enstakaBild = null;
         bool stacCollections = false;
         bool stacOrtnamn = false;
+        bool matchaOrtnamn = false;
+        bool tillampaMatch = false;
         bool stacForce = false;
         int limit = int.MaxValue;
         int bredd = 1200;
@@ -31,6 +34,8 @@ public static class Program
             else if (args[i] == "--bildid" && i + 1 < args.Length) { enstakaBild = args[++i]; hamtaBilder = true; }
             else if (args[i] == "--stac-collections") { stacCollections = true; }
             else if (args[i] == "--stac-ortnamn") { stacOrtnamn = true; }
+            else if (args[i] == "--matcha-ortnamn") { matchaOrtnamn = true; }
+            else if (args[i] == "--tillampa-match") { tillampaMatch = true; }
             else if (args[i] == "--force") { stacForce = true; }
             else if (args[i] == "--limit" && i + 1 < args.Length) { limit = int.Parse(args[++i]); }
             else if (args[i] == "--bredd" && i + 1 < args.Length) { bredd = int.Parse(args[++i]); }
@@ -62,6 +67,16 @@ public static class Program
 
         if (stacCollections || stacOrtnamn)
             await RunStac(outDir, stacOrtnamn, stacForce);
+
+        if (matchaOrtnamn || tillampaMatch)
+        {
+            try
+            {
+                if (matchaOrtnamn) Ortnamn.Match(outDir);
+                if (tillampaMatch) Ortnamn.ApplyMatches(outDir);
+            }
+            catch (Exception e) { Console.Error.WriteLine($"Ortnamn-fel: {e.Message}"); return 1; }
+        }
 
         var key = Arkiv.LantmaterietKey();
         Console.WriteLine(key == null
@@ -172,6 +187,26 @@ public static class Program
             var n = await stac.DownloadItems(ortnamnId, dest);
             if (n >= 0) Console.WriteLine($"Sparade {n:N0} poster -> {dest}");
             InspectSchema(dest);
+
+            var asset = StacClient.FindDataAsset(dest);
+            if (asset == null)
+            {
+                Console.Error.WriteLine("Hittar ingen data-asset i samlingen.");
+                return;
+            }
+            Console.WriteLine($"Datafil: {asset.Value.Href} ({asset.Value.Bytes / 1_000_000} MB)");
+            var zipName = asset.Value.Href.Split('/').Last();
+            var zipPath = Path.Combine(outDir, "ortnamn", zipName);
+            if (force && File.Exists(zipPath)) File.Delete(zipPath);
+            if (!await stac.DownloadAsset(asset.Value.Href, zipPath)) return;
+            var unzipDir = Path.Combine(outDir, "ortnamn", Path.GetFileNameWithoutExtension(zipName));
+            if (!Directory.Exists(unzipDir) || Directory.GetFiles(unzipDir).Length == 0)
+            {
+                Console.WriteLine($"Packar upp -> {unzipDir}/ ...");
+                System.IO.Compression.ZipFile.ExtractToDirectory(zipPath, unzipDir, overwriteFiles: true);
+            }
+            foreach (var f in Directory.GetFiles(unzipDir, "*", SearchOption.AllDirectories))
+                Console.WriteLine($"  {f} ({new FileInfo(f).Length / 1_000_000} MB)");
         }
         catch (HttpRequestException e)
         {
@@ -193,7 +228,8 @@ public static class Program
         if (doc.RootElement.TryGetProperty("geometry", out var g))
             Console.WriteLine($"  geometry.type = {g.GetProperty("type").GetString()}");
     }
-}
+
+    static async Task FetchImages(List<ArkivRef> refs, string outDir, int limit, int bredd, string? enstakaBild)
     {
         var bildids = enstakaBild != null
             ? new List<string> { enstakaBild }
