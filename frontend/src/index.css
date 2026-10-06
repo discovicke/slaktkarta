@@ -1,0 +1,37 @@
+:root { --linje: #ddd; --accent: #1f77b4; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; }
+#root { display: flex; flex-direction: column; height: 100vh; }
+header { padding: 8px 12px; border-bottom: 1px solid var(--linje); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+header h1 { font-size: 16px; margin: 0; }
+#bar { width: 160px; height: 8px; background: #eee; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; }
+#bar > div { height: 100%; background: var(--accent); width: 0; }
+header .tools { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+header input[type=search], header select { padding: 4px 8px; }
+button { padding: 5px 10px; cursor: pointer; }
+button.primar { background: var(--accent); color: #fff; border: 1px solid var(--accent); border-radius: 4px; }
+button:disabled { opacity: .5; cursor: default; }
+main { flex: 1; display: grid; grid-template-columns: 340px 1fr; min-height: 0; }
+#lista { border-right: 1px solid var(--linje); overflow-y: auto; padding: 0; }
+#lista .rad { padding: 8px 10px; border-bottom: 1px solid #eee; cursor: pointer; }
+#lista .rad.vald { background: #e8f1fa; }
+#lista .rad.klar { opacity: .65; }
+#lista .rad .t { font-weight: 600; }
+#lista .rad .m { font-size: 12px; color: #555; }
+.chip { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #eee; margin-left: 6px; }
+.chip.kandidater { background: #fff3cd; } .chip.saknas { background: #f8d7da; }
+.chip.saker, .chip.godkand { background: #d4edda; } .chip.avvisad { background: #e2e3e5; }
+#hoger { display: flex; flex-direction: column; min-width: 0; }
+#map { height: 52vh; min-height: 300px; }
+#detalj { overflow-y: auto; padding: 10px 14px; border-top: 1px solid var(--linje); }
+#detalj h2 { margin: 0 0 4px; font-size: 16px; }
+#detalj .meta { font-size: 13px; color: #444; margin-bottom: 8px; }
+table.kand { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.kand td, table.kand th { border-bottom: 1px solid #eee; padding: 6px 6px; text-align: left; }
+table.kand tr.match td { background: #f2f8f2; }
+.nrbricka { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: #333; color: #fff; text-align: center; line-height: 22px; font-size: 12px; font-weight: 700; }
+tr.match .nrbricka { background: #2ca02c; }
+.nav { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+footer { padding: 4px 12px; font-size: 12px; color: #666; border-top: 1px solid var(--linje); }
+kbd { background: #eee; border: 1px solid #ccc; border-radius: 3px; padding: 0 4px; font-size: 12px; }
+.leaflet-container button { padding: 2px 8px; }

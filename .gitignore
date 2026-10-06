@@ -17,3 +17,7 @@ geocode-cache.json
 # Hemligheter committas aldrig
 .env
 web/config.local.js
+
+# React-frontend (genereras lokalt)
+frontend/node_modules/
+frontend/dist/

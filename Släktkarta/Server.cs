@@ -11,7 +11,7 @@ public static class Server
         var app = builder.Build();
 
         Directory.CreateDirectory(outDir);
-        var fullWebRoot = Path.GetFullPath(webRoot);
+        var fullWebRoot = Path.GetFullPath(ResolveWebRoot(webRoot));
         var fullOutDir = Path.GetFullPath(outDir);
 
         // API måste registreras före static files-fallbacken.
@@ -126,6 +126,22 @@ public static class Server
 
         Console.WriteLine($"Släktkarta-webb: http://localhost:{port}/  (out={fullOutDir})");
         await app.RunAsync();
+    }
+
+    // Foredra React-bygget (frontend/dist) framfor legacy-web/ nar det finns.
+    static string ResolveWebRoot(string webRoot)
+    {
+        var repoRot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+            "..", "..", "..", ".."));
+        foreach (var c in new[]
+        {
+            Path.Combine(repoRot, "frontend", "dist"),
+            Path.GetFullPath(Path.Combine("frontend", "dist")),
+            Path.GetFullPath(Path.Combine("..", "frontend", "dist")),
+        })
+            if (File.Exists(Path.Combine(c, "index.html")))
+                return c;
+        return webRoot;
     }
 
     static object Overview(string outDir)
