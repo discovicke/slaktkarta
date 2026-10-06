@@ -9,6 +9,14 @@ public sealed record OrtnamnKandidat(
     string Namn, string Detaljtyp, string SockenStad, string Kommun,
     double East, double North, double Lat, double Lon);
 
+// En rad i ortnamn-match.csv, med tolkade kandidater för webbgranskning.
+public sealed record OrtnamnVal(
+    string Namn, string Typ, string Socken, double Lat, double Lon);
+
+public sealed record MatchRad(
+    string PlatsNorm, string GardGiss, string SockenGiss, int Antal, string Status,
+    double? ValdLat, double? ValdLon, string ValdBeskrivning, List<OrtnamnVal> Kandidater);
+
 public static class Ortnamn
 {
     // Detaljtyper i prioritetsordning för gårds-/by-matchning.
@@ -122,6 +130,7 @@ public static class Ortnamn
 
     // Huvudflöde: places.csv -> data/ortnamn-match.csv
     // status: saker (1 tydlig träff), kandidater (välj manuellt), saknas (ingen träff).
+    // Bevarar tidigare manuella val (godkand/avvisad) vid omkörning.
     public static void Match(string outDir)
     {
         var gpkg = FindGpkg(outDir) ?? throw new InvalidOperationException(
@@ -129,6 +138,18 @@ public static class Ortnamn
         EnsureIndex(gpkg);
         var placesPath = Path.Combine(outDir, "places.csv");
         var matchPath = Path.Combine(outDir, "ortnamn-match.csv");
+
+        // Tidigare granskning: behåll godkand/avvisad så omkörning inte nollar arbetet.
+        var tidigareVal = new Dictionary<string, (string Status, string Lat, string Lon, string Beskrivning)>(StringComparer.Ordinal);
+        if (File.Exists(matchPath))
+        {
+            foreach (var row in LoadMatches(outDir))
+                if (row.Status is "godkand" or "avvisad")
+                    tidigareVal[row.PlatsNorm] = (row.Status,
+                        row.ValdLat?.ToString("F6", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                        row.ValdLon?.ToString("F6", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                        row.ValdBeskrivning);
+        }
 
         using var reader = new StreamReader(placesPath, Encoding.UTF8);
         reader.ReadLine(); // header
@@ -171,7 +192,18 @@ public static class Ortnamn
             var iSocknen = hits.Where(h => h.SockenStad.Equals(socken, StringComparison.OrdinalIgnoreCase)).ToList();
             string status, lat = "", lon = "", beskrivning = "", kandText = "";
             var bebyggelseISocknen = iSocknen.Where(h => ArBebyggelse(h.Detaljtyp)).ToList();
-            if (metod != "prefix" && (iSocknen.Count == 1 && hits.Count <= 3 ||
+            if (tidigareVal.TryGetValue(norm, out var gammal))
+            {
+                // Redan granskad: behall valet, uppdatera bara kandidatlistan.
+                status = gammal.Status; lat = gammal.Lat; lon = gammal.Lon; beskrivning = gammal.Beskrivning;
+                if (hits.Count > 0)
+                    kandText = string.Join(";", hits.Take(6).Select(h =>
+                        $"{h.Namn}|{h.Detaljtyp}|{h.SockenStad}|{F(h.Lat)}|{F(h.Lon)}"));
+                if (status == "godkand") saker++;
+                else if (status == "avvisad") saknas++;
+                else kand++;
+            }
+            else             if (metod != "prefix" && (iSocknen.Count == 1 && hits.Count <= 3 ||
                                      bebyggelseISocknen.Count == 1))
             {
                 // En tydlig träff i rätt socken (syskonposter som by + trakt är ok).
@@ -221,6 +253,116 @@ public static class Ortnamn
         }
         parts.Add(cur.ToString());
         return parts.ToArray();
+    }
+
+    // ---- Webbgranskning: las/skriv match-rader som JSON-vänliga poster ----
+
+    public static List<OrtnamnVal> ParseKandidater(string kandText)
+    {
+        var list = new List<OrtnamnVal>();
+        if (string.IsNullOrWhiteSpace(kandText)) return list;
+        foreach (var del in kandText.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var k = del.Split('|');
+            if (k.Length < 5) continue;
+            if (!double.TryParse(k[3], System.Globalization.NumberStyles.Any,
+                    System.Globalization.CultureInfo.InvariantCulture, out var lat)) continue;
+            if (!double.TryParse(k[4], System.Globalization.NumberStyles.Any,
+                    System.Globalization.CultureInfo.InvariantCulture, out var lon)) continue;
+            list.Add(new OrtnamnVal(k[0], k[1], k[2], lat, lon));
+        }
+        return list;
+    }
+
+    public static List<MatchRad> LoadMatches(string outDir)
+    {
+        var matchPath = Path.Combine(outDir, "ortnamn-match.csv");
+        var res = new List<MatchRad>();
+        if (!File.Exists(matchPath)) return res;
+        foreach (var row in File.ReadLines(matchPath, Encoding.UTF8).Skip(1))
+        {
+            if (string.IsNullOrWhiteSpace(row)) continue;
+            var cols = SplitCsv(row);
+            if (cols.Length < 5) continue;
+            var norm = cols[0];
+            var gard = cols.Length > 1 ? cols[1] : "";
+            var socken = cols.Length > 2 ? cols[2] : "";
+            int.TryParse(cols.Length > 3 ? cols[3] : "0", out var antal);
+            var status = cols[4];
+            double? vlat = null, vlon = null;
+            if (cols.Length > 5 && double.TryParse(cols[5],
+                    System.Globalization.NumberStyles.Any,
+                    System.Globalization.CultureInfo.InvariantCulture, out var la)) vlat = la;
+            if (cols.Length > 6 && double.TryParse(cols[6],
+                    System.Globalization.NumberStyles.Any,
+                    System.Globalization.CultureInfo.InvariantCulture, out var lo)) vlon = lo;
+            var beskrivning = cols.Length > 7 ? cols[7] : "";
+            var kandText = cols.Length > 8 ? cols[8] : "";
+            res.Add(new MatchRad(norm, gard, socken, antal, status, vlat, vlon,
+                beskrivning, ParseKandidater(kandText)));
+        }
+        return res;
+    }
+
+    // Exempel + osaker-flagga fran places.csv (for UI-kontext).
+    public static Dictionary<string, (int Antal, string Exempel, string Osaker)> LoadPlaceInfo(string outDir)
+    {
+        var d = new Dictionary<string, (int, string, string)>(StringComparer.Ordinal);
+        var placesPath = Path.Combine(outDir, "places.csv");
+        if (!File.Exists(placesPath)) return d;
+        foreach (var row in File.ReadLines(placesPath, Encoding.UTF8).Skip(1))
+        {
+            if (string.IsNullOrWhiteSpace(row)) continue;
+            var cols = SplitCsv(row);
+            if (cols.Length < 6) continue;
+            int.TryParse(cols[3], out var antal);
+            d[cols[0]] = (antal, cols.Length > 5 ? cols[5] : "", cols.Length > 4 ? cols[4] : "");
+        }
+        return d;
+    }
+
+    // Spara ett val fran webbgranskningen. index >= 0 = godkand kandidat, -1 = avvisa.
+    // Skriver tillbaka CSV-raden och tillampar direkt pa events.geojson.
+    public static MatchRad SaveChoice(string outDir, string platsNorm, int index)
+    {
+        var matchPath = Path.Combine(outDir, "ortnamn-match.csv");
+        if (!File.Exists(matchPath)) throw new InvalidOperationException("Kör först --matcha-ortnamn.");
+        var lines = File.ReadAllLines(matchPath, Encoding.UTF8).ToList();
+        MatchRad? updated = null;
+        for (int i = 1; i < lines.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(lines[i])) continue;
+            var cols = SplitCsv(lines[i]);
+            if (cols.Length < 9) continue;
+            if (!cols[0].Equals(platsNorm, StringComparison.Ordinal)) continue;
+            var kandidater = ParseKandidater(cols[8]);
+            if (index < 0)
+            {
+                cols[4] = "avvisad"; cols[5] = ""; cols[6] = ""; cols[7] = "avvisad av granskare";
+                updated = new MatchRad(cols[0], cols[1], cols[2],
+                    int.TryParse(cols[3], out var a) ? a : 0,
+                    "avvisad", null, null, cols[7], kandidater);
+            }
+            else
+            {
+                if (index >= kandidater.Count)
+                    throw new InvalidOperationException($"Kandidat {index} finns inte för '{platsNorm}'.");
+                var k = kandidater[index];
+                cols[4] = "godkand";
+                cols[5] = F(k.Lat); cols[6] = F(k.Lon);
+                cols[7] = $"{k.Namn} ({k.Typ}, {k.Socken})";
+                updated = new MatchRad(cols[0], cols[1], cols[2],
+                    int.TryParse(cols[3], out var a) ? a : 0,
+                    "godkand", k.Lat, k.Lon, cols[7], kandidater);
+            }
+            lines[i] = string.Join(",", Csv(cols[0]), Csv(cols[1]), Csv(cols[2]), cols[3],
+                cols[4], cols[5], cols[6], Csv(cols[7]), Csv(cols[8]));
+            break;
+        }
+        if (updated == null) throw new InvalidOperationException($"Hittar ingen plats '{platsNorm}' i ortnamn-match.csv.");
+        File.WriteAllLines(matchPath, lines, Encoding.UTF8);
+        ApplyMatches(outDir);
+        return updated;
     }
 
     // För in säkra (+ manuellt godkända) träffar i events.geojson så kartan visar dem.

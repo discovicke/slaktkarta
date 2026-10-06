@@ -3,95 +3,261 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Släktkarta – prototyp</title>
+<title>Släktkarta – granska & karta</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-  body { margin: 0; font-family: system-ui, sans-serif; }
-  #map { height: 85vh; }
-  #panel { padding: 8px 12px; }
-  #panel label { margin-right: 12px; white-space: nowrap; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+  :root { --linje: #ddd; --accent: #1f77b4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+  header { padding: 8px 12px; border-bottom: 1px solid var(--linje); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  #progress { font-size: 13px; color: #333; }
+  #bar { width: 160px; height: 8px; background: #eee; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; }
+  #bar > div { height: 100%; background: var(--accent); width: 0; }
+  header .tools { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  header input[type=search], header select { padding: 4px 8px; }
+  button { padding: 5px 10px; cursor: pointer; }
+  button.primar { background: var(--accent); color: #fff; border: 1px solid var(--accent); border-radius: 4px; }
+  button:disabled { opacity: .5; cursor: default; }
+  main { flex: 1; display: grid; grid-template-columns: 340px 1fr; min-height: 0; }
+  #lista { border-right: 1px solid var(--linje); overflow-y: auto; padding: 0; }
+  #lista .rad { padding: 8px 10px; border-bottom: 1px solid #eee; cursor: pointer; }
+  #lista .rad.vald { background: #e8f1fa; }
+  #lista .rad.klar { opacity: .65; }
+  #lista .rad .t { font-weight: 600; }
+  #lista .rad .m { font-size: 12px; color: #555; }
+  .chip { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #eee; margin-left: 6px; }
+  .chip.kandidater { background: #fff3cd; } .chip.saknas { background: #f8d7da; }
+  .chip.saker, .chip.godkand { background: #d4edda; } .chip.avvisad { background: #e2e3e5; }
+  #hoger { display: flex; flex-direction: column; min-width: 0; }
+  #map { height: 52vh; min-height: 300px; }
+  #detalj { overflow-y: auto; padding: 10px 14px; border-top: 1px solid var(--linje); }
+  #detalj h2 { margin: 0 0 4px; font-size: 16px; }
+  #detalj .meta { font-size: 13px; color: #444; margin-bottom: 8px; }
+  table.kand { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.kand td, table.kand th { border-bottom: 1px solid #eee; padding: 6px 6px; text-align: left; }
+  table.kand tr.match td { background: #f2f8f2; }
+  .nrbricka { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: #333; color: #fff; text-align: center; line-height: 22px; font-size: 12px; font-weight: 700; }
+  tr.match .nrbricka { background: #2ca02c; }
+  .nav { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  footer { padding: 4px 12px; font-size: 12px; color: #666; border-top: 1px solid var(--linje); }
+  kbd { background: #eee; border: 1px solid #ccc; border-radius: 3px; padding: 0 4px; font-size: 12px; }
 </style>
 </head>
 <body>
-<div id="panel">
-  <strong>Släktkarta (prototyp)</strong>
-  <span id="filters"></span>
-  <span id="count" style="margin-left:12px;color:#555"></span>
-  <span style="margin-left:12px;color:#888;font-size:smaller">Ortnamnsdata &copy; Lantmäteriet (CC BY 4.0)</span>
-</div>
-<div id="map"></div>
+<header>
+  <h1>Släktkarta</h1>
+  <span id="progress">Laddar…</span>
+  <span id="bar"><div></div></span>
+  <span class="tools">
+    <select id="filter" title="Filter">
+      <option value="osakra">Osäkra (att granska)</option>
+      <option value="alla">Alla platser</option>
+      <option value="klara">Klara (säkra + godkända)</option>
+    </select>
+    <input type="search" id="sok" placeholder="Sök plats…" size="16">
+    <button id="btnMatch" title="Kör om matchningen mot Ortnamn-registret">Matcha om</button>
+    <button id="btnUpload">Ladda upp GED…</button>
+    <input type="file" id="gedFil" accept=".ged,.GED" hidden>
+  </span>
+</header>
+<main>
+  <div id="lista"></div>
+  <div id="hoger">
+    <div id="map"></div>
+    <div id="detalj"><p>Välj en plats i listan. Klicka en kandidat i tabellen eller på kartan för att godkänna. <kbd>1</kbd>–<kbd>6</kbd> väljer, <kbd>n</kbd> nästa.</p></div>
+  </div>
+</main>
+<footer>Ortnamnsdata © Lantmäteriet (CC BY 4.0) · Bakgrund: Topowebb med nyckel, annars OpenStreetMap</footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="config.local.js" onerror="/* ingen lokal nyckel – OSM-bakgrund används */"></script>
 <script>
-const COLORS = {
-  proband:   '#000000',
-  foraldrar: '#666666',
-  farfar:    '#1f77b4',
-  farmor:    '#ff7f0e',
-  morfar:    '#2ca02c',
-  mormor:    '#d62728',
-  ovrigt:    '#9467bd'
-};
-const LABELS = {
-  proband: 'Proband', foraldrar: 'Föräldrar', farfar: 'Farfars gren',
-  farmor: 'Farmors gren', morfar: 'Morfars gren', mormor: 'Mormors gren', ovrigt: 'Övrigt/ingifte'
-};
+const COLORS = { proband:'#000', foraldrar:'#666', farfar:'#1f77b4', farmor:'#ff7f0e', morfar:'#2ca02c', mormor:'#d62728', ovrigt:'#9467bd' };
+let rader = [], oversikt = null, vald = null, karta, lagerKlara, lagerKand, eventsGeo = null;
 
-const map = L.map('map').setView([62.5, 15], 5);
-if (window.LANTMATERIET_KEY) {
-  // Lantmäteriet Topowebb som bakgrund (nyckeln ligger i git-ignorerade config.local.js).
-  L.tileLayer('https://api.lantmateriet.se/open/topowebb-ccby/v1/wmts/token/{key}/?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=topowebb&STYLE=default&TILEMATRIXSET=3857&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/png', {
-    key: window.LANTMATERIET_KEY, maxZoom: 18, attribution: '&copy; Lantmäteriet'
-  }).addTo(map);
-} else {
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 18, attribution: '&copy; OpenStreetMap'
-  }).addTo(map);
+function api(url, opt) { return fetch(url, opt).then(async r => {
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.fel || ('HTTP ' + r.status));
+  return j;
+});}
+
+function initKarta() {
+  karta = L.map('map').setView([62.5, 15], 5);
+  if (window.LANTMATERIET_KEY) {
+    L.tileLayer('https://api.lantmateriet.se/open/topowebb-ccby/v1/wmts/token/{key}/?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=topowebb&STYLE=default&TILEMATRIXSET=3857&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/png',
+      { key: window.LANTMATERIET_KEY, maxZoom: 18, attribution: '© Lantmäteriet' }).addTo(karta);
+  } else {
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(karta);
+  }
+  lagerKlara = L.layerGroup().addTo(karta);
+  lagerKand = L.layerGroup().addTo(karta);
 }
 
-const active = new Set(Object.keys(COLORS));
-const layerGroup = L.layerGroup().addTo(map);
-let allFeatures = [];
-
-function dot(color) {
-  return L.divIcon({
-    className: '', iconSize: [14, 14],
-    html: `<div style="width:12px;height:12px;border-radius:50%;background:${color};border:2px solid white;box-shadow:0 0 2px #333"></div>`
-  });
+function punkt(farg) {
+  return L.divIcon({ className: '', iconSize: [14, 14],
+    html: `<div style="width:12px;height:12px;border-radius:50%;background:${farg};border:2px solid white;box-shadow:0 0 2px #333"></div>` });
+}
+function nummer(nr, match) {
+  return L.divIcon({ className: '', iconSize: [26, 26],
+    html: `<div style="width:24px;height:24px;border-radius:50%;background:${match ? '#2ca02c' : '#333'};color:#fff;text-align:center;line-height:24px;font-weight:700;border:2px solid white;box-shadow:0 0 3px #333">${nr}</div>` });
 }
 
-function render() {
-  layerGroup.clearLayers();
-  let shown = 0, total = 0;
-  for (const f of allFeatures) {
+async function ladda() {
+  const [g, o] = await Promise.all([
+    fetch('/api/granska').then(r => { if (!r.ok) throw new Error('granskning saknas – kör --matcha-ortnamn'); return r.json(); }),
+    fetch('/api/overview').then(r => r.json())
+  ]);
+  rader = g; oversikt = o;
+  try { eventsGeo = await fetch('/api/events').then(r => r.ok ? r.json() : null); } catch { eventsGeo = null; }
+  renderProgress(); renderLista(); ritaKlara();
+  if (!vald || !rader.some(r => r.plats_norm === vald)) {
+    const nasta = nastaOsaker(null);
+    if (nasta) valj(nasta.plats_norm);
+  } else valj(vald);
+}
+
+function renderProgress() {
+  if (!oversikt) return;
+  const klara = (oversikt.klara || 0), tot = oversikt.platser || 0;
+  document.getElementById('progress').textContent =
+    `${klara} av ${tot} platser klara · ${oversikt.events_klara || 0} av ${oversikt.events_total || 0} händelser på kartan · ${oversikt.kandidater || 0} att granska`;
+  document.querySelector('#bar > div').style.width = tot ? (100 * klara / tot) + '%' : '0';
+}
+
+function synlig(r) {
+  const f = document.getElementById('filter').value;
+  const q = document.getElementById('sok').value.trim().toLowerCase();
+  if (q && !(r.plats_norm.toLowerCase().includes(q) || (r.gard_giss + ' ' + r.socken_giss).toLowerCase().includes(q))) return false;
+  if (f === 'osakra') return r.status === 'kandidater' || r.status === 'saknas';
+  if (f === 'klara') return r.status === 'saker' || r.status === 'godkand';
+  return true;
+}
+
+function renderLista() {
+  const box = document.getElementById('lista');
+  box.innerHTML = '';
+  const visade = rader.filter(synlig);
+  if (!visade.length) { box.innerHTML = '<p style="padding:12px;color:#666">Inga platser med detta filter. Byt till “Alla platser”.</p>'; return; }
+  for (const r of visade) {
+    const d = document.createElement('div');
+    d.className = 'rad' + (r.plats_norm === vald ? ' vald' : '') + ((r.status === 'saker' || r.status === 'godkand') ? ' klar' : '');
+    d.innerHTML = `<div class="t">${esc(r.plats_norm)}<span class="chip ${r.status}">${r.status}</span></div>
+      <div class="m">${r.antal} händelser · ${esc(r.gard_giss)} ${esc(r.socken_giss)} · ${r.kandidater.length} kandidater${r.osaker === 'ja' ? ' · osäker plats' : ''}</div>`;
+    d.onclick = () => valj(r.plats_norm);
+    box.appendChild(d);
+  }
+}
+
+function ritaKlara() {
+  lagerKlara.clearLayers();
+  if (!eventsGeo) return;
+  for (const f of eventsGeo.features) {
     const p = f.properties;
     if (p.lat == null || p.lon == null) continue;
-    total++;
-    if (!active.has(p.gren)) continue;
-    shown++;
-    L.marker([p.lat, p.lon], { icon: dot(COLORS[p.gren] || '#999') })
-      .bindPopup(`<strong>${p.person}</strong><br>${p.typ} ${p.datum || ''}<br>${p.plats_raw}<br><em>${LABELS[p.gren] || p.gren}</em>`)
-      .addTo(layerGroup);
+    L.marker([p.lat, p.lon], { icon: punkt(COLORS[p.gren] || '#999') })
+      .bindPopup(`<strong>${esc(p.person || '')}</strong><br>${esc(p.typ || '')} ${esc(p.datum || '')}<br>${esc(p.plats_raw || '')}`)
+      .addTo(lagerKlara);
   }
-  document.getElementById('count').textContent =
-    `${shown} av ${total} granskade pins visas (resten saknar koordinat ännu).`;
 }
 
-const fbox = document.getElementById('filters');
-for (const [key, label] of Object.entries(LABELS)) {
-  const lab = document.createElement('label');
-  const cb = document.createElement('input');
-  cb.type = 'checkbox'; cb.checked = true;
-  cb.onchange = () => { cb.checked ? active.add(key) : active.delete(key); render(); };
-  lab.append(cb, ` `, Object.assign(document.createElement('span'), { className: 'dot', style: `background:${COLORS[key]}` }), label);
-  fbox.append(lab);
+function valj(norm) {
+  vald = norm;
+  renderLista();
+  const r = rader.find(x => x.plats_norm === norm);
+  if (!r) return;
+  lagerKand.clearLayers();
+  const bounds = [];
+  r.kandidater.forEach((k, i) => {
+    const m = L.marker([k.lat, k.lon], { icon: nummer(i + 1, k.sockenmatch) })
+      .bindPopup(`<strong>${i + 1}. ${esc(k.namn)}</strong> (${esc(k.typ)}, ${esc(k.socken)})<br>${k.lat.toFixed(6)}, ${k.lon.toFixed(6)}<br><button onclick="valjKandidat(${i})">Välj denna</button>`)
+      .addTo(lagerKand);
+    m.on('click', () => {});
+    bounds.push([k.lat, k.lon]);
+  });
+  if (r.vald_lat != null && r.vald_lon != null) bounds.push([r.vald_lat, r.vald_lon]);
+  if (bounds.length) karta.fitBounds(bounds, { padding: [40, 40] });
+
+  const d = document.getElementById('detalj');
+  let html = `<h2>${esc(r.plats_norm)} <span class="chip ${r.status}">${r.status}</span></h2>
+    <div class="meta">${r.antal} händelser · gård: <strong>${esc(r.gard_giss) || '–'}</strong> · socken: <strong>${esc(r.socken_giss) || '–'}</strong>
+    ${r.exempel ? ` · ex: ${esc(r.exempel)}` : ''}${r.osaker === 'ja' ? ' · <em>osäker plats i GEDCOM (!/?)</em>' : ''}
+    ${r.vald_beskrivning ? `<br>Vald: ${esc(r.vald_beskrivning)} (${r.vald_lat?.toFixed(6)}, ${r.vald_lon?.toFixed(6)})` : ''}</div>`;
+  if (r.kandidater.length) {
+    html += `<table class="kand"><tr><th></th><th>Namn</th><th>Typ</th><th>Socken</th><th>Koordinat</th><th></th></tr>`;
+    r.kandidater.forEach((k, i) => {
+      html += `<tr class="${k.sockenmatch ? 'match' : ''}"><td><span class="nrbricka">${i + 1}</span></td>
+        <td>${esc(k.namn)}</td><td>${esc(k.typ)}</td><td>${esc(k.socken)}${k.sockenmatch ? ' ✓' : ''}</td>
+        <td>${k.lat.toFixed(5)}, ${k.lon.toFixed(5)}</td>
+        <td><button class="primar" onclick="valjKandidat(${i})">Välj</button></td></tr>`;
+    });
+    html += `</table><div class="nav">
+      <button onclick="avvisa()">Ingen stämmer</button>
+      <button onclick="nasta()">Hoppa över (n)</button>
+      <span style="font-size:12px;color:#666">Grön rad = sockenmatch. Klick på kartmarkör visar också Välj-knapp.</span>
+    </div>`;
+  } else {
+    html += `<p>Inga träffar i Ortnamn-registret. Kontrollera stavning i GEDCOM eller avvisa platsen.</p>
+      <div class="nav"><button onclick="avvisa()">Avvisa</button><button onclick="nasta()">Nästa (n)</button></div>`;
+  }
+  d.innerHTML = html;
+  d.scrollTop = 0;
 }
 
-fetch('../data/events.geojson')
-  .then(r => { if (!r.ok) throw new Error('hittar inte ../data/events.geojson – kör först: dotnet run --project Släktkarta'); return r.json(); })
-  .then(gj => { allFeatures = gj.features; render(); })
-  .catch(e => { document.getElementById('count').textContent = e.message; });
+async function valjKandidat(i) {
+  const r = rader.find(x => x.plats_norm === vald);
+  if (!r) return;
+  const uppd = await api('/api/val', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plats_norm: r.plats_norm, index: i }) });
+  Object.assign(r, { status: uppd.status, vald_lat: uppd.vald_lat, vald_lon: uppd.vald_lon, vald_beskrivning: uppd.vald_beskrivning });
+  oversikt = uppd.oversikt;
+  try { eventsGeo = await fetch('/api/events').then(x => x.json()); } catch {}
+  renderProgress(); ritaKlara(); nasta(r.plats_norm);
+}
+async function avvisa() {
+  const r = rader.find(x => x.plats_norm === vald);
+  if (!r) return;
+  const uppd = await api('/api/val', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plats_norm: r.plats_norm, index: -1 }) });
+  Object.assign(r, { status: uppd.status, vald_lat: null, vald_lon: null, vald_beskrivning: uppd.vald_beskrivning });
+  oversikt = uppd.oversikt;
+  renderProgress(); nasta(r.plats_norm);
+}
+function nastaOsaker(efter) {
+  const osakra = rader.filter(x => x.status === 'kandidater' || x.status === 'saknas');
+  if (!osakra.length) return null;
+  if (!efter) return osakra[0];
+  const i = osakra.findIndex(x => x.plats_norm === efter);
+  return osakra[(i + 1) % osakra.length];
+}
+function nasta(fran) { const n = nastaOsaker(fran || vald); if (n) valj(n.plats_norm); else { renderLista(); document.getElementById('detalj').innerHTML = '<p><strong>Klart!</strong> Inga fler osäkra platser med nuvarande filter.</p>'; } }
+
+function esc(s) { return (s ?? '').toString().replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+document.getElementById('filter').onchange = renderLista;
+document.getElementById('sok').oninput = renderLista;
+document.getElementById('btnMatch').onclick = async e => {
+  e.target.disabled = true;
+  try { const j = await api('/api/matcha', { method: 'POST' }); oversikt = j.oversikt; await ladda(); }
+  catch (err) { alert(err.message); } finally { e.target.disabled = false; }
+};
+document.getElementById('btnUpload').onclick = () => document.getElementById('gedFil').click();
+document.getElementById('gedFil').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const fd = new FormData(); fd.append('ged', f);
+  try { const j = await api('/api/upload', { method: 'POST', body: fd }); alert(`GED inläst: ${j.personer} personer. ${j.matchning}`); await ladda(); }
+  catch (err) { alert(err.message); }
+};
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const r = rader.find(x => x.plats_norm === vald);
+  if (!r) return;
+  if (e.key >= '1' && e.key <= '6') { const i = +e.key - 1; if (i < r.kandidater.length) valjKandidat(i); }
+  else if (e.key === 'n') nasta();
+});
+window.valjKandidat = valjKandidat; window.avvisa = avvisa; window.nasta = () => nasta();
+
+initKarta();
+ladda().catch(e => { document.getElementById('progress').textContent = e.message; });
 </script>
 </body>
 </html>

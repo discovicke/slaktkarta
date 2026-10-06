@@ -25,6 +25,9 @@ public static class Program
         bool matchaOrtnamn = false;
         bool tillampaMatch = false;
         bool stacForce = false;
+        bool serve = false;
+        int port = 5000;
+        string webRoot = "web";
         int limit = int.MaxValue;
         int bredd = 1200;
         for (int i = 0; i < args.Length; i++)
@@ -38,12 +41,15 @@ public static class Program
             else if (args[i] == "--matcha-ortnamn") { matchaOrtnamn = true; }
             else if (args[i] == "--tillampa-match") { tillampaMatch = true; }
             else if (args[i] == "--force") { stacForce = true; }
+            else if (args[i] == "--serve") { serve = true; }
+            else if (args[i] == "--port" && i + 1 < args.Length) { port = int.Parse(args[++i]); }
+            else if (args[i] == "--web" && i + 1 < args.Length) { webRoot = args[++i]; }
             else if (args[i] == "--limit" && i + 1 < args.Length) { limit = int.Parse(args[++i]); }
             else if (args[i] == "--bredd" && i + 1 < args.Length) { bredd = int.Parse(args[++i]); }
             else if (args[i] == "--arkivlista") { /* ingår alltid, flaggan finns för tydlighet */ }
             else if (!args[i].StartsWith("--") && ged == null) { ged = args[i]; }
         }
-        ged ??= Directory.GetFiles("Släktkarta", "*.ged").FirstOrDefault()
+        ged ??= (Directory.Exists("Släktkarta") ? Directory.GetFiles("Släktkarta", "*.ged").FirstOrDefault() : null)
             ?? Directory.GetFiles(".", "*.ged", SearchOption.AllDirectories).FirstOrDefault();
         if (ged == null)
         {
@@ -59,6 +65,16 @@ public static class Program
                 : data.ProbandId;
         Analysis.ComputeAhnentafel(data, proband);
         Directory.CreateDirectory(outDir);
+
+        if (serve)
+        {
+            WriteStandardOutputs(data, proband, ged, outDir);
+            var refs0 = Arkiv.Extract(data);
+            Arkiv.WriteCsv(refs0, Path.Combine(outDir, "arkiv-referenser.csv"));
+            try { Ortnamn.ApplyMatches(outDir); } catch { /* ingen matchfil annu */ }
+            await Server.RunAsync(outDir, webRoot, port);
+            return 0;
+        }
 
         WriteStandardOutputs(data, proband, ged, outDir);
 
@@ -89,7 +105,7 @@ public static class Program
         return 0;
     }
 
-    static void WriteStandardOutputs(GedcomData data, string proband, string ged, string outDir)
+    public static void WriteStandardOutputs(GedcomData data, string proband, string ged, string outDir)
     {
         var nBlood = data.Persons.Values.Count(p => p.Ahnentafel > 0);
         var nEvents = data.Persons.Values.Sum(p => p.Events.Count);
