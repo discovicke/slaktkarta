@@ -7,7 +7,8 @@ public static class Program
 {
     static string Csv(string s) =>
         s.Contains('"') || s.Contains(',') || s.Contains('\n')
-            ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+            ? "\"" + s.Replace("\"", "\"\"") + "\"" 
+            : s;
 
     public static async Task<int> Main(string[] args)
     {
@@ -51,8 +52,11 @@ public static class Program
         }
 
         var data = GedParser.Parse(ged);
-        var proband = probandArg != "" ? probandArg
-            : data.Persons.ContainsKey("@I1@") ? "@I1@" : data.ProbandId;
+        var proband = probandArg != "" 
+            ? probandArg
+            : data.Persons.ContainsKey("@I1@") 
+                ? "@I1@" 
+                : data.ProbandId;
         Analysis.ComputeAhnentafel(data, proband);
         Directory.CreateDirectory(outDir);
 
@@ -92,7 +96,9 @@ public static class Program
         var nPlac = data.Persons.Values.Sum(p => p.Events.Count(e => e.PlaceRaw != ""));
 
         var sb = new StringBuilder("id,namn,ahnentafel,gren\n");
-        foreach (var p in data.Persons.Values.OrderBy(p => p.Ahnentafel == 0 ? int.MaxValue : p.Ahnentafel))
+        foreach (var p in data.Persons.Values.OrderBy(p => p.Ahnentafel == 0 
+                     ? int.MaxValue 
+                     : p.Ahnentafel))
             sb.AppendLine($"{Csv(p.Id)},{Csv(p.Name)},{p.Ahnentafel},{Analysis.Branch4(p.Ahnentafel)}");
         File.WriteAllText(Path.Combine(outDir, "persons.csv"), sb.ToString(), Encoding.UTF8);
 
@@ -107,7 +113,9 @@ public static class Program
                 ev.AppendLine(string.Join(",",
                     Csv(p.Id), Csv(p.Name), Csv(e.Type), Csv(e.Date),
                     Csv(e.PlaceRaw), Csv(n.Norm), Csv(n.GardGiss), Csv(n.SockenGiss),
-                    gren, n.Osaker ? "ja" : "nej", "", "", "obehandlad"));
+                    gren, n.Osaker 
+                        ? "ja" 
+                        : "nej", "", "", "obehandlad"));
                 if (!placeGroups.TryGetValue(n.Norm, out var g))
                     placeGroups[n.Norm] = (n, 1, $"{p.Name} ({e.Type} {e.Date})".Trim());
                 else
@@ -120,7 +128,9 @@ public static class Program
         foreach (var kv in placeGroups.OrderByDescending(kv => kv.Value.Count))
             pl.AppendLine(string.Join(",",
                 Csv(kv.Key), Csv(kv.Value.N.GardGiss), Csv(kv.Value.N.SockenGiss),
-                kv.Value.Count, kv.Value.N.Osaker ? "ja" : "nej",
+                kv.Value.Count, kv.Value.N.Osaker 
+                    ? "ja" 
+                    : "nej",
                 Csv(kv.Value.Exempel), "", "", "obehandlad"));
         File.WriteAllText(Path.Combine(outDir, "places.csv"), pl.ToString(), Encoding.UTF8);
 
@@ -159,7 +169,8 @@ public static class Program
     static async Task RunStac(string outDir, bool downloadOrtnamn, bool force)
     {
         using var stac = StacClient.TryCreate();
-        if (stac == null) return; // felmeddelande redan utskrivet, utan hemligheter
+        if (stac == null) 
+            return; // felmeddelande redan utskrivet, utan hemligheter
         try
         {
             using var cols = await stac.Collections();
@@ -170,7 +181,8 @@ public static class Program
                 var title = c.TryGetProperty("title", out var t) ? t.GetString() : "";
                 Console.WriteLine($"  {id} — {title}");
             }
-            if (!downloadOrtnamn) return;
+            if (!downloadOrtnamn) 
+                return;
 
             var ortnamnId = StacClient.FindOrtnamnId(cols);
             if (ortnamnId == null)
@@ -183,9 +195,11 @@ public static class Program
             Console.WriteLine($"Antal poster: {(antal?.ToString("N0") ?? "okänt")}");
 
             var dest = Path.Combine(outDir, "ortnamn", "ortnamn.jsonl");
-            if (force && File.Exists(dest)) File.Delete(dest);
+            if (force && File.Exists(dest)) 
+                File.Delete(dest);
             var n = await stac.DownloadItems(ortnamnId, dest);
-            if (n >= 0) Console.WriteLine($"Sparade {n:N0} poster -> {dest}");
+            if (n >= 0) 
+                Console.WriteLine($"Sparade {n:N0} poster -> {dest}");
             InspectSchema(dest);
 
             var asset = StacClient.FindDataAsset(dest);
@@ -197,8 +211,10 @@ public static class Program
             Console.WriteLine($"Datafil: {asset.Value.Href} ({asset.Value.Bytes / 1_000_000} MB)");
             var zipName = asset.Value.Href.Split('/').Last();
             var zipPath = Path.Combine(outDir, "ortnamn", zipName);
-            if (force && File.Exists(zipPath)) File.Delete(zipPath);
-            if (!await stac.DownloadAsset(asset.Value.Href, zipPath)) return;
+            if (force && File.Exists(zipPath)) 
+                File.Delete(zipPath);
+            if (!await stac.DownloadAsset(asset.Value.Href, zipPath)) 
+                return;
             var unzipDir = Path.Combine(outDir, "ortnamn", Path.GetFileNameWithoutExtension(zipName));
             if (!Directory.Exists(unzipDir) || Directory.GetFiles(unzipDir).Length == 0)
             {
@@ -217,9 +233,11 @@ public static class Program
     // Skriver ut egenskapsnamn + ett exempel ur cachen, så vi vet vad matchningen ska läsa.
     static void InspectSchema(string jsonlPath)
     {
-        if (!File.Exists(jsonlPath)) return;
+        if (!File.Exists(jsonlPath)) 
+            return;
         var first = File.ReadLines(jsonlPath).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l));
-        if (first == null) return;
+        if (first == null) 
+            return;
         using var doc = JsonDocument.Parse(first);
         Console.WriteLine("Schema (första posten):");
         if (doc.RootElement.TryGetProperty("properties", out var props))
