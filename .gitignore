@@ -21,3 +21,6 @@ web/config.local.js
 # React-frontend (genereras lokalt)
 frontend/node_modules/
 frontend/dist/
+
+# npm på rotnivå (concurrently)
+node_modules/
